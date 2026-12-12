@@ -1,0 +1,73 @@
+<!DOCTYPE html><html lang="ky"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Cargo — админ</title>
+<style>body{font:16px/1.45 system-ui,Arial,sans-serif;margin:0 auto;max-width:600px;padding:16px;background:#fafaf7;color:#161616}
+input,textarea,button{font:inherit;box-sizing:border-box;border:1px solid #ccc;border-radius:10px;padding:11px;background:#fff;color:#161616}
+input:not([type=checkbox]),textarea{width:100%;margin:4px 0 10px}button{cursor:pointer;margin:3px 3px 3px 0}.y{background:#f2b705;border-color:#f2b705;font-weight:700}
+.c{background:#fff;border:1px solid #e7e5df;border-radius:12px;padding:12px;margin:10px 0}img{width:76px;height:76px;object-fit:cover;border-radius:8px}.ph{display:inline-block;margin:0 6px 6px 0;text-align:center}[hidden]{display:none}</style></head><body>
+<h2>Cargo админ</h2>
+<div id="login"><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Пароль"><button class="y" id="in">Кирүү</button></div>
+<div id="app" hidden>
+<button class="y" id="add">+ Товар кошуу</button><button id="out">Чыгуу</button><button id="imp" hidden>Азыркы товарларды көчүрүү</button>
+<div id="ed" class="c" hidden>
+<label>Аты (кыргызча)<input id="name_ky"></label><label>Аты (орусча)<input id="name_ru"></label>
+<label>Сүрөттөмө (кыргызча)<textarea id="desc_ky"></textarea></label><label>Сүрөттөмө (орусча)<textarea id="desc_ru"></textarea></label>
+<label>Кадимки баа, сом (скидкасыз)<input id="full" type="number" inputmode="numeric"></label>
+<label><input id="discount_on" type="checkbox"> Скидка күйүк</label><br>
+<label>Скидка, %<input id="pct" type="number" inputmode="numeric"></label><label>Скидка менен баа, сом<input id="price" type="number" inputmode="numeric"></label>
+<div id="pics"></div><label>Сүрөт кошуу<input id="files" type="file" accept="image/*" multiple></label>
+<button class="y" id="save">Сактоо</button><button id="cancel">Жабуу</button></div>
+<div id="list"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+const db=supabase.createClient(SB_URL,SB_KEY),$=i=>document.getElementById(i);
+let rows=[],cur=null,imgs=[];
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ok=r=>{if(r.error)throw r.error;return r.data};
+async function run(f){try{await f()}catch(e){alert("Ката: "+(e.message||e))}}
+async function load(){rows=ok(await db.from("products").select("*").order("position").order("id"));
+$("imp").hidden=rows.length>0;
+$("list").innerHTML=rows.map((r,i)=>`<div class="c"><img src="${esc(r.images[0])}" alt=""> <b>${esc(r.name_ky)}</b><div>${r.discount_on&&r.price<r.old_price?r.price+" сом <s>"+r.old_price+"</s>":(r.old_price??r.price)+" сом"}${r.visible?"":" · жашырылган"}</div>
+<button data-a="edit" data-i="${i}">Өзгөртүү</button><button data-a="sale" data-i="${i}">Скидка ${r.discount_on?"өчүрүү":"күйгүзүү"}</button><button data-a="hide" data-i="${i}">${r.visible?"Жашыруу":"Көрсөтүү"}</button><button data-a="up" data-i="${i}">↑</button><button data-a="del" data-i="${i}">Өчүрүү</button></div>`).join("")}
+async function upload(blob){const n=Date.now()+"-"+Math.random().toString(36).slice(2)+".jpg";
+ok(await db.storage.from("products").upload(n,blob,{contentType:"image/jpeg",cacheControl:"31536000"}));
+return db.storage.from("products").getPublicUrl(n).data.publicUrl}
+async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,1200/Math.max(b.width,b.height)),c=document.createElement("canvas");
+c.width=b.width*k;c.height=b.height*k;c.getContext("2d").drawImage(b,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,"image/jpeg",.8))}
+function pics(){$("pics").innerHTML=imgs.map((u,i)=>`<span class="ph"><img src="${esc(u)}" alt=""><br><button data-a="rm" data-i="${i}">✕</button></span>`).join("")}
+function edit(r){cur=r;imgs=[...(r?.images||[])];
+for(const k of["name_ky","name_ru","desc_ky","desc_ru"])$(k).value=r?.[k]||"";
+$("full").value=r?(r.old_price??r.price):"";$("price").value=r&&r.price<r.old_price?r.price:"";$("discount_on").checked=r?r.discount_on:false;$("files").value="";pct();pics();$("ed").hidden=false;scrollTo(0,0)}
+function pct(){const f=+$("full").value,p=+$("price").value;$("pct").value=f&&p&&p<f?Math.round((1-p/f)*100):""}
+$("full").oninput=$("price").oninput=pct;
+$("pct").oninput=()=>{const f=+$("full").value,c=+$("pct").value;$("price").value=f&&c>0&&c<100?Math.round(f*(1-c/100)):"";$("discount_on").checked=!!$("price").value};
+$("save").onclick=()=>run(async()=>{const full=+$("full").value,price=+$("price").value||full,files=[...$("files").files];
+if(!$("name_ky").value.trim()||!full)throw"Атын жана баасын жазыңыз";
+if(price>full)throw"Скидка баасы кадимки баадан чоң болбошу керек";
+if(!imgs.length&&!files.length)throw"Жок дегенде бир сүрөт кошуңуз";
+$("save").disabled=true;
+try{for(const f of files)imgs.push(await upload(await shrink(f)));$("files").value="";
+const v={images:imgs,old_price:full,price,discount_on:$("discount_on").checked};
+for(const k of["name_ky","name_ru","desc_ky","desc_ru"])v[k]=$(k).value.trim();
+if(cur)ok(await db.from("products").update(v).eq("id",cur.id));
+else ok(await db.from("products").insert({...v,position:Math.max(0,...rows.map(r=>r.position))+1}));
+$("ed").hidden=true;await load()}finally{$("save").disabled=false}});
+document.onclick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const i=+b.dataset.i,a=b.dataset.a,r=rows[i];
+run(async()=>{if(a=="rm"){imgs.splice(i,1);pics();return}if(a=="edit"){edit(r);return}
+const t=db.from("products");
+if(a=="sale"){if(!r.discount_on&&!(r.price<r.old_price))throw"Алгач «Өзгөртүү» аркылуу скидка баасын жазыңыз";ok(await t.update({discount_on:!r.discount_on}).eq("id",r.id))}
+if(a=="hide")ok(await t.update({visible:!r.visible}).eq("id",r.id));
+if(a=="up"&&i){const o=[...rows];[o[i-1],o[i]]=[o[i],o[i-1]];for(let n=0;n<o.length;n++)ok(await db.from("products").update({position:n}).eq("id",o[n].id))}
+if(a=="del"){if(!confirm("«"+r.name_ky+"» өчүрүлсүнбү?"))return;ok(await t.delete().eq("id",r.id));
+const names=r.images.map(u=>u.split("/").pop());if(names.length)await db.storage.from("products").remove(names)}
+await load()})};
+$("add").onclick=()=>edit(null);$("cancel").onclick=()=>$("ed").hidden=true;
+$("imp").onclick=()=>run(async()=>{$("imp").disabled=true;try{
+await new Promise((y,n)=>{const s=document.createElement("script");s.src="seed.js";s.onload=y;s.onerror=()=>n("seed.js табылган жок");document.head.append(s)});
+const all=[];for(let n=0;n<SEED.length;n++){$("imp").textContent=`Көчүрүлүүдө ${n+1}/${SEED.length}...`;const images=[];
+for(const d of SEED[n].images)images.push(await upload(await(await fetch(d)).blob()));all.push({...SEED[n],images,position:n})}
+ok(await db.from("products").insert(all));await load()}finally{$("imp").disabled=false;$("imp").textContent="Азыркы товарларды көчүрүү"}});
+async function start(){$("login").hidden=true;$("app").hidden=false;await load()}
+$("in").onclick=()=>run(async()=>{ok(await db.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value}));await start()});
+$("out").onclick=async()=>{await db.auth.signOut();location.reload()};
+db.auth.getSession().then(r=>{if(r.data.session)run(start)});
+</script></body></html>
